@@ -1,0 +1,6 @@
+{
+  "name": "LinkSaver Pro",
+  "description": "Sauvegardez vos liens, classez-les par catégorie, et ajoutez des rappels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
