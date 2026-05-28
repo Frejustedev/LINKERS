@@ -46,6 +46,21 @@ interface LinkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLinks(links: List<Link>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUser(user: LocalUser)
+
+    @Query("SELECT * FROM local_users WHERE email = :email LIMIT 1")
+    suspend fun getUserByEmail(email: String): LocalUser?
+
+    @Update
+    suspend fun updateUser(user: LocalUser)
+
+    @Delete
+    suspend fun deleteUser(user: LocalUser)
+
     @Delete
     suspend fun deleteCategory(category: Category)
+
+    @Query("DELETE FROM links")
+    suspend fun deleteAllLinks()
 }

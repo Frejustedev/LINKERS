@@ -26,5 +26,14 @@ data class Link(
     val imageUrl: String? = null,
     val clickCount: Int = 0,
     val lastOpenedTimestamp: Long? = null,
-    val lastEditedTimestamp: Long = System.currentTimeMillis()
+    val lastEditedTimestamp: Long = System.currentTimeMillis(),
+    val fullTextContent: String? = null
+)
+
+@Entity(tableName = "local_users")
+data class LocalUser(
+    @PrimaryKey val email: String,
+    val name: String,
+    val passwordHash: String,
+    val isBackupOnlineEnabled: Boolean = false
 )

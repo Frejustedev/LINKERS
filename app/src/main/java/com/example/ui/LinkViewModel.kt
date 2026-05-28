@@ -19,15 +19,21 @@ import org.jsoup.Jsoup
 data class LinkMetadata(
     val title: String,
     val description: String,
-    val imageUrl: String?
+    val imageUrl: String?,
+    val fullTextContent: String? = null
 )
 
 class LinkViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: LinkRepository
+    private val sharedPrefs = application.getSharedPreferences("linksaver_prefs", android.content.Context.MODE_PRIVATE)
     
     val allLinks: StateFlow<List<Link>>
     val allCategories: StateFlow<List<Category>>
     val favoriteLinks: StateFlow<List<Link>>
+    
+    val currentUser = kotlinx.coroutines.flow.MutableStateFlow<com.example.data.LocalUser?>(null)
+    val isNetworkAvailable = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val syncStatus = kotlinx.coroutines.flow.MutableStateFlow("idle") // "idle", "syncing", "success", "failed", "pending_reconnect"
 
     init {
         val linkDao = AppDatabase.getDatabase(application).linkDao()
@@ -51,6 +57,41 @@ class LinkViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
         
+        val savedEmail = sharedPrefs.getString("logged_in_user_email", null)
+        if (savedEmail != null) {
+            viewModelScope.launch {
+                val user = repository.getUserByEmail(savedEmail)
+                currentUser.value = user
+                if (user != null && user.isBackupOnlineEnabled) {
+                    triggerAutoSync()
+                }
+            }
+        }
+
+        val connectivityManager = application.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        try {
+            val request = android.net.NetworkRequest.Builder()
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            connectivityManager.registerNetworkCallback(request, object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    isNetworkAvailable.value = true
+                    if (syncStatus.value == "failed" || syncStatus.value == "pending_reconnect") {
+                        triggerAutoSync()
+                    }
+                }
+                override fun onLost(network: android.net.Network) {
+                    isNetworkAvailable.value = false
+                }
+            })
+            
+            val activeNetwork = connectivityManager.activeNetwork
+            val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+            isNetworkAvailable.value = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        
         viewModelScope.launch {
             val categories = repository.allCategories.first()
             if (categories.isEmpty()) {
@@ -61,49 +102,19 @@ class LinkViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun populateDatabaseSafely(dao: com.example.data.LinkDao) {
         val categories = listOf(
-            Category(name = "Technologie", colorHex = "#6366F1"),
-            Category(name = "Science", colorHex = "#8B5CF6"),
-            Category(name = "Design", colorHex = "#EC4899"),
-            Category(name = "Divertissement", colorHex = "#F59E0B"),
-            Category(name = "Développement", colorHex = "#3B82F6"),
-            Category(name = "Finance", colorHex = "#10B981"),
-            Category(name = "Voyage", colorHex = "#EF4444"),
-            Category(name = "Santé", colorHex = "#14B8A6"),
-            Category(name = "Cuisine", colorHex = "#F97316"),
-            Category(name = "Sport", colorHex = "#06B6D4")
+            Category(name = "Technologie", colorHex = "#7A87B0"),
+            Category(name = "Science", colorHex = "#9A8CB3"),
+            Category(name = "Design", colorHex = "#BD8E96"),
+            Category(name = "Divertissement", colorHex = "#C7AF84"),
+            Category(name = "Développement", colorHex = "#6C8BB0"),
+            Category(name = "Finance", colorHex = "#7EA18F"),
+            Category(name = "Voyage", colorHex = "#C78A69"),
+            Category(name = "Santé", colorHex = "#819991"),
+            Category(name = "Cuisine", colorHex = "#C09F8F"),
+            Category(name = "Sport", colorHex = "#7B92A2")
         )
         
-        val domains = listOf(
-            "github.com", "medium.com", "stackoverflow.com", "wikipedia.org", "youtube.com",
-            "reddit.com", "ycombinator.com", "theverge.com", "wired.com", "techcrunch.com"
-        )
-
-        val now = System.currentTimeMillis()
-        val allLinks = mutableListOf<Link>()
-        
-        val categoryIds = dao.insertCategories(categories)
-        
-        categories.forEachIndexed { index, cat ->
-            val catId = categoryIds[index].toInt()
-            
-            for (i in 1..10) {
-                allLinks.add(
-                    Link(
-                        url = "https://${domains[i % domains.size]}/${cat.name.lowercase()}/article-${i}",
-                        title = "Lien intéressant $i sur ${cat.name}",
-                        description = "Ceci est un excellent article avec des informations détaillées concernant ${cat.name}.",
-                        categoryId = catId,
-                        timestamp = now - ((index * 10 + i) * 86400000L),
-                        lastEditedTimestamp = now - ((index * 10 + i) * 86440000L),
-                        clickCount = (0..50).random(),
-                        lastOpenedTimestamp = if ((1..10).random() > 3) now - ((1..7).random() * 3600000L) else null,
-                        isFavorite = (1..10).random() > 8
-                    )
-                )
-            }
-        }
-        
-        dao.insertLinks(allLinks)
+        dao.insertCategories(categories)
     }
 
     fun insertLink(link: Link) = viewModelScope.launch {
@@ -119,6 +130,11 @@ class LinkViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteLink(link: Link) = viewModelScope.launch {
         repository.deleteLink(link)
         cancelReminder(link)
+        if (currentUser.value?.isBackupOnlineEnabled == true) {
+            launch(Dispatchers.IO) {
+                com.example.ui.CloudSync.deleteLinkFromCloud(link.id)
+            }
+        }
     }
 
     private fun scheduleReminder(link: Link) {
@@ -157,6 +173,20 @@ class LinkViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteCategory(category: Category) = viewModelScope.launch {
         repository.deleteCategory(category)
+        if (currentUser.value?.isBackupOnlineEnabled == true) {
+            launch(Dispatchers.IO) {
+                com.example.ui.CloudSync.deleteCategoryFromCloud(category.id)
+            }
+        }
+    }
+
+    fun deleteAllLinks() = viewModelScope.launch {
+        repository.deleteAllLinks()
+        if (currentUser.value?.isBackupOnlineEnabled == true) {
+            launch(Dispatchers.IO) {
+                com.example.ui.CloudSync.deleteAllLinksFromCloud()
+            }
+        }
     }
 
     suspend fun fetchMetadata(url: String): LinkMetadata? = withContext(Dispatchers.IO) {
@@ -194,10 +224,13 @@ class LinkViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             
+            val fullText = document.body()?.text()?.take(8000) ?: ""
+
             LinkMetadata(
                 title = title.takeIf { it.isNotBlank() } ?: validUrl,
                 description = description,
-                imageUrl = imageUrl
+                imageUrl = imageUrl,
+                fullTextContent = fullText
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -205,18 +238,99 @@ class LinkViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun registerUser(email: String, name: String, passwordHash: String, isBackupEnabled: Boolean): Boolean {
+        val existing = repository.getUserByEmail(email)
+        if (existing != null) return false
+        val newUser = com.example.data.LocalUser(email, name, passwordHash, isBackupEnabled)
+        repository.insertUser(newUser)
+        currentUser.value = newUser
+        sharedPrefs.edit().putString("logged_in_user_email", email).apply()
+        if (isBackupEnabled) {
+            triggerAutoSync()
+        }
+        return true
+    }
+
+    suspend fun loginUser(email: String, passwordHash: String): Boolean {
+        val user = repository.getUserByEmail(email)
+        if (user != null && user.passwordHash == passwordHash) {
+            currentUser.value = user
+            sharedPrefs.edit().putString("logged_in_user_email", email).apply()
+            if (user.isBackupOnlineEnabled) {
+                triggerAutoSync()
+            }
+            return true
+        }
+        return false
+    }
+
+    fun logoutUser() {
+        currentUser.value = null
+        sharedPrefs.edit().remove("logged_in_user_email").apply()
+        syncStatus.value = "idle"
+    }
+
+    fun toggleBackupOnline(enabled: Boolean) = viewModelScope.launch {
+        val current = currentUser.value
+        if (current != null) {
+            val updated = current.copy(isBackupOnlineEnabled = enabled)
+            repository.updateUser(updated)
+            currentUser.value = updated
+            if (enabled) {
+                triggerAutoSync()
+            }
+        }
+    }
+
+    fun triggerAutoSync() {
+        val user = currentUser.value
+        if (user != null && user.isBackupOnlineEnabled) {
+            syncStatus.value = "syncing"
+            if (!isNetworkAvailable.value) {
+                syncStatus.value = "pending_reconnect"
+                return
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val isAuthenticated = com.example.ui.CloudSync.authenticate(getApplication())
+                    if (isAuthenticated) {
+                        val linkDao = AppDatabase.getDatabase(getApplication()).linkDao()
+                        com.example.ui.CloudSync.performSync(linkDao)
+                        syncStatus.value = "success"
+                    } else {
+                        syncStatus.value = "failed"
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    syncStatus.value = "failed"
+                }
+            }
+        }
+    }
+
     fun syncWithCloud(context: android.content.Context, onResult: (Boolean, String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         try {
+            syncStatus.value = "syncing"
+            if (!isNetworkAvailable.value) {
+                syncStatus.value = "pending_reconnect"
+                withContext(Dispatchers.Main) {
+                    onResult(false, "Hors connexion - Synchronisation planifiée lors de la reconnexion.")
+                }
+                return@launch
+            }
             val isAuthenticated = com.example.ui.CloudSync.authenticate(context)
             if (isAuthenticated) {
                 val linkDao = AppDatabase.getDatabase(getApplication()).linkDao()
                 com.example.ui.CloudSync.performSync(linkDao)
+                syncStatus.value = "success"
                 withContext(Dispatchers.Main) { onResult(true, "Synchronisation cloud (Firebase) réussie !") }
             } else {
+                syncStatus.value = "failed"
                 withContext(Dispatchers.Main) { onResult(false, "Échec de l'authentification") }
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            syncStatus.value = "failed"
             withContext(Dispatchers.Main) { onResult(false, e.message ?: "Erreur de synchronisation") }
         }
     }

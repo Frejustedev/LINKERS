@@ -42,6 +42,7 @@ fun AddLinkScreen(
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var imageUrl by remember { mutableStateOf<String?>(null) }
+    var fullTextContent by remember { mutableStateOf<String?>(null) }
     var isLoadingMetadata by remember { mutableStateOf(false) }
     
     var selectedCategoryId by remember { mutableStateOf<Int?>(null) }
@@ -60,6 +61,7 @@ fun AddLinkScreen(
                     if (title.isBlank()) title = metadata.title
                     if (description.isBlank()) description = metadata.description
                     imageUrl = metadata.imageUrl
+                    fullTextContent = metadata.fullTextContent
                     
                     val aiCategory = com.example.ui.categorizeLink(metadata.title, metadata.description, categories)
                     if (aiCategory != null && selectedCategoryId == null) {
@@ -99,7 +101,7 @@ fun AddLinkScreen(
                 Button(
                     onClick = {
                         if (newCategoryName.isNotEmpty()) {
-                            viewModel.insertCategory(Category(name = newCategoryName, colorHex = "#6366F1"))
+                            viewModel.insertCategory(Category(name = newCategoryName, colorHex = "#7A87B0"))
                             newCategoryName = ""
                             showNewCategoryDialog = false
                         }
@@ -368,7 +370,8 @@ fun AddLinkScreen(
                             hasReminder = hasReminder,
                             dueDate = finalDueDate,
                             isPeriodic = (hasReminder && reminderType == "Périodique"),
-                            periodicIntervalDays = if (hasReminder && reminderType == "Périodique") periodicInterval else null
+                            periodicIntervalDays = if (hasReminder && reminderType == "Périodique") periodicInterval else null,
+                            fullTextContent = fullTextContent
                         )
                         viewModel.insertLink(newLink)
                         onNavigateBack()

@@ -9,7 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-@Database(entities = [Link::class, Category::class], version = 6, exportSchema = false)
+@Database(entities = [Link::class, Category::class, LocalUser::class], version = 7, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun linkDao(): LinkDao
 

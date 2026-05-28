@@ -129,4 +129,47 @@ object CloudSync {
             )
         }
     }
+
+    suspend fun deleteLinkFromCloud(linkId: Int) {
+        val auth = try { FirebaseAuth.getInstance() } catch (e: Exception) { null }
+        val user = auth?.currentUser ?: return
+        try {
+            val db = FirebaseFirestore.getInstance()
+            db.collection("users").document(user.uid)
+                .collection("links").document(linkId.toString())
+                .delete()
+                .await()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun deleteAllLinksFromCloud() {
+        val auth = try { FirebaseAuth.getInstance() } catch (e: Exception) { null }
+        val user = auth?.currentUser ?: return
+        try {
+            val db = FirebaseFirestore.getInstance()
+            val collectionRef = db.collection("users").document(user.uid).collection("links")
+            val snapshots = collectionRef.get().await()
+            for (doc in snapshots.documents) {
+                doc.reference.delete().await()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun deleteCategoryFromCloud(categoryId: Int) {
+        val auth = try { FirebaseAuth.getInstance() } catch (e: Exception) { null }
+        val user = auth?.currentUser ?: return
+        try {
+            val db = FirebaseFirestore.getInstance()
+            db.collection("users").document(user.uid)
+                .collection("categories").document(categoryId.toString())
+                .delete()
+                .await()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 }

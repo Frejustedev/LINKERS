@@ -18,6 +18,10 @@ import com.example.ui.LinkViewModel
 import com.example.ui.screens.AddLinkScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.LoginRegisterScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import com.example.ui.theme.MyApplicationTheme
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -73,16 +77,36 @@ class MainActivity : ComponentActivity() {
             }
         }
         
-        val startDest = if (sharedUrl.isNotEmpty()) "add?url=$sharedUrl" else "home"
-
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val navController = rememberNavController()
                     val linkViewModel: LinkViewModel = viewModel()
+                    val currentUser by linkViewModel.currentUser.collectAsStateWithLifecycle()
 
-                    NavHost(navController = navController, startDestination = startDest) {
+                    LaunchedEffect(currentUser) {
+                        if (currentUser == null) {
+                            navController.navigate("login") {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    }
+
+                    NavHost(
+                        navController = navController, 
+                        startDestination = if (currentUser == null) "login" else (if (sharedUrl.isNotEmpty()) "add?url=$sharedUrl" else "home")
+                    ) {
+                        composable("login") {
+                            LoginRegisterScreen(
+                                viewModel = linkViewModel,
+                                onSuccess = {
+                                    navController.navigate("home") {
+                                        popUpTo("login") { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
                         composable("home") {
                             HomeScreen(
                                 viewModel = linkViewModel,

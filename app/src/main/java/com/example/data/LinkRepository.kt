@@ -18,4 +18,12 @@ class LinkRepository(private val linkDao: LinkDao) {
     suspend fun insertCategory(category: Category) = linkDao.insertCategory(category)
     
     suspend fun deleteCategory(category: Category) = linkDao.deleteCategory(category)
+
+    suspend fun deleteAllLinks() = linkDao.deleteAllLinks()
+
+    suspend fun insertUser(user: LocalUser) = linkDao.insertUser(user)
+
+    suspend fun getUserByEmail(email: String): LocalUser? = linkDao.getUserByEmail(email)
+
+    suspend fun updateUser(user: LocalUser) = linkDao.updateUser(user)
 }
